@@ -1,5 +1,6 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/song_model.dart';
 
 class SongController with ChangeNotifier {
@@ -12,6 +13,7 @@ class SongController with ChangeNotifier {
       artist: "Tiara Andini",
       audioPath: "audio/tanpa_cinta.mp3",
       coverAssetPath: "covers/tanpa_cinta.jpg",
+      lyricPath: "lyrics/tanpa_cinta.txt",
     ),
     Song(
       id: 2,
@@ -19,6 +21,7 @@ class SongController with ChangeNotifier {
       artist: "Lyodra",
       audioPath: "audio/Pesan_Terakhir.mp3",
       coverAssetPath: "covers/pesan_terakhir.jpg",
+      lyricPath: "lyrics/pesan_terakhir.txt",
     ),
     Song(
       id: 3,
@@ -26,6 +29,7 @@ class SongController with ChangeNotifier {
       artist: "Mahalini",
       audioPath: "audio/Bawa_Dia_Kembali.mp3",
       coverAssetPath: "covers/bawa_dia_kembali.jpg",
+      lyricPath: "lyrics/bawa_dia_kembali.txt",
     ),
     Song(
       id: 4,
@@ -33,6 +37,7 @@ class SongController with ChangeNotifier {
       artist: "Justin Bieber",
       audioPath: "audio/Confident.mp3",
       coverAssetPath: "covers/confident.jpg",
+      lyricPath: "lyrics/confident.txt",
     ),
     Song(
       id: 5,
@@ -40,6 +45,7 @@ class SongController with ChangeNotifier {
       artist: "Justin Bieber",
       audioPath: "audio/Flatline.mp3",
       coverAssetPath: "covers/flatline.jpg",
+      lyricPath: "lyrics/flatline.txt",
     ),
   ];
 
@@ -133,5 +139,18 @@ class SongController with ChangeNotifier {
     _duration = Duration.zero;
     _isPlaying = false;
     notifyListeners();
+  }
+
+  // ========== METHOD UNTUK LIRIK ==========
+  Future<String> loadLyrics(Song song) async {
+    if (song.lyricPath == null || song.lyricPath!.isEmpty) {
+      return "Lirik tidak tersedia untuk lagu ini.";
+    }
+    try {
+      return await rootBundle.loadString(song.lyricPath!);
+    } catch (e) {
+      debugPrint("Error loading lyrics: $e");
+      return "Lirik tidak ditemukan.\nPastikan file ${song.lyricPath} sudah ada di folder assets.";
+    }
   }
 }
