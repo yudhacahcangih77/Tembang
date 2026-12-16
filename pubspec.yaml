@@ -24,11 +24,18 @@ flutter:
   uses-material-design: true
   assets:
     - assets/audio/
-    - assets/audio/tanpa_cinta.mp3
-    - assets/audio/Pesan_Terakhir.mp3
-    - assets/audio/Bawa_Dia_Kembali.mp3
-    - assets/audio/Confident.mp3
-    - assets/audio/Flatline.mp3
     - assets/avatars/
     - assets/covers/
     - assets/lyrics/
+  fonts:
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+        - asset: assets/fonts/PlusJakartaSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/PlusJakartaSans-ExtraBold.ttf
+          weight: 800

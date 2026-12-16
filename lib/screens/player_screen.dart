@@ -1,7 +1,12 @@
+import 'dart:math' as math;
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../controllers/song_controller.dart';
 import '../models/song_model.dart';
+import '../theme/app_theme.dart';
+import '../widgets/cover_image.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
@@ -11,201 +16,164 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
-  int _selectedTab = 0; // 0: Cover, 1: Lirik
-  String _lyrics = "";
-  bool _loadingLyrics = false;
-  int? _currentSongId; // untuk melacak perubahan lagu
+  int _tab = 0; // 0 = Lagu, 1 = Lirik
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _loadLyricsIfNeeded();
+  // Future lirik di-cache per lagu, supaya nggak load ulang tiap detik
+  // (layar ini rebuild terus mengikuti posisi lagu).
+  Future<String>? _lyricsFuture;
+  int? _lyricsSongId;
+
+  Future<String> _lyricsFor(SongController c, Song song) {
+    if (_lyricsFuture == null || _lyricsSongId != song.id) {
+      _lyricsSongId = song.id;
+      _lyricsFuture = c.loadLyrics(song);
+    }
+    return _lyricsFuture!;
   }
 
-  Future<void> _loadLyricsIfNeeded() async {
-    final controller = context.read<SongController>();
-    final song = controller.currentSong;
-    if (song == null) return;
-
-    // Reset lirik jika lagu berubah
-    if (_currentSongId != song.id) {
-      setState(() {
-        _lyrics = "";
-        _currentSongId = song.id;
-      });
-    }
-
-    if (_selectedTab == 1 && _lyrics.isEmpty && !_loadingLyrics) {
-      setState(() => _loadingLyrics = true);
-      final lyrics = await controller.loadLyrics(song);
-      if (mounted) {
-        setState(() {
-          _lyrics = lyrics;
-          _loadingLyrics = false;
-        });
-      }
-    }
+  String _fmt(Duration d) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return "${two(d.inMinutes.remainder(60))}:${two(d.inSeconds.remainder(60))}";
   }
 
   @override
   Widget build(BuildContext context) {
     return Consumer<SongController>(
-      builder: (context, controller, _) {
-        final song = controller.currentSong;
+      builder: (context, c, _) {
+        final song = c.currentSong;
         if (song == null) {
           return const Scaffold(
-            backgroundColor: Color(0xFF0D0D15),
-            body: Center(child: Text("Tidak ada lagu yang diputar", style: TextStyle(color: Colors.white54))),
+            backgroundColor: AppColors.bg,
+            body: Center(
+              child: Text(
+                "Tidak ada lagu yang diputar",
+                style: TextStyle(color: AppColors.textSecondary),
+              ),
+            ),
           );
         }
 
-        // Jika lagu berubah, panggil _loadLyricsIfNeeded
-        if (_currentSongId != song.id) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _loadLyricsIfNeeded();
-          });
-        }
-
         return Scaffold(
-          backgroundColor: const Color(0xFF0D0D15),
-          body: SafeArea(
-            child: Column(
-              children: [
-                // Header dengan tombol close
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white, size: 30),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                      const Text(
-                        "Now Playing",
-                        style: TextStyle(color: Colors.white54, fontSize: 14, letterSpacing: 1),
-                      ),
-                      const SizedBox(width: 40),
-                    ],
+          backgroundColor: AppColors.bg,
+          body: Stack(
+            children: [
+              // Background: cover diburamkan
+              Positioned.fill(
+                child: ClipRect(
+                  child: ImageFiltered(
+                    imageFilter: ImageFilter.blur(sigmaX: 50, sigmaY: 50),
+                    child: CoverImage(path: song.coverAssetPath, radius: 0),
                   ),
                 ),
-                // Tab selector
-                Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 40, vertical: 8),
+              ),
+              Positioned.fill(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1C1C29),
-                    borderRadius: BorderRadius.circular(30),
-                  ),
-                  child: Row(
-                    children: [
-                      _buildTabButton("Cover", 0),
-                      _buildTabButton("Lirik", 1),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: _selectedTab == 0
-                      ? _buildCoverSection(controller, song)
-                      : _buildLyricsSection(),
-                ),
-                // Slider durasi
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Column(
-                    children: [
-                      SliderTheme(
-                        data: SliderThemeData(
-                          trackHeight: 4,
-                          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-                          overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-                          activeTrackColor: Colors.orange,
-                          inactiveTrackColor: Colors.white24,
-                          thumbColor: Colors.orange,
-                          overlayColor: Colors.orange.withOpacity(0.2),
-                        ),
-                        child: Slider(
-                          value: controller.duration.inSeconds > 0
-                              ? controller.position.inSeconds.toDouble()
-                              : 0,
-                          max: controller.duration.inSeconds > 0
-                              ? controller.duration.inSeconds.toDouble()
-                              : 1,
-                          onChanged: (value) {
-                            controller.seek(Duration(seconds: value.toInt()));
-                          },
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              _formatDuration(controller.position),
-                              style: const TextStyle(color: Colors.white54, fontSize: 13),
-                            ),
-                            Text(
-                              _formatDuration(controller.duration),
-                              style: const TextStyle(color: Colors.white54, fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        AppColors.bg.withOpacity(0.55),
+                        AppColors.bg.withOpacity(0.92),
+                        AppColors.bg,
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                // Tombol kontrol
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+              ),
+              SafeArea(
+                child: Column(
                   children: [
-                    _buildControlButton(
-                      icon: Icons.skip_previous,
-                      size: 40,
-                      onPressed: () => controller.playPrevious(),
+                    _topBar(context),
+                    _tabSwitcher(),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        child: _tab == 0
+                            ? _coverView(c, song)
+                            : _lyricsView(c, song),
+                      ),
                     ),
-                    const SizedBox(width: 32),
-                    _buildPlayPauseButton(controller),
-                    const SizedBox(width: 32),
-                    _buildControlButton(
-                      icon: Icons.skip_next,
-                      size: 40,
-                      onPressed: () => controller.playNext(),
-                    ),
+                    _progress(c),
+                    const SizedBox(height: 8),
+                    _controls(c),
+                    const SizedBox(height: 24),
                   ],
                 ),
-                const SizedBox(height: 40),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
     );
   }
 
-  Widget _buildTabButton(String title, int index) {
+  // ------------------------------ Top bar ------------------------------
+  Widget _topBar(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          IconButton(
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.keyboard_arrow_down_rounded),
+            color: Colors.white,
+            iconSize: 32,
+          ),
+          const Text(
+            "SEDANG DIPUTAR",
+            style: TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.4,
+            ),
+          ),
+          const SizedBox(width: 48),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------- Tab Lagu / Lirik ---------------------------
+  Widget _tabSwitcher() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 70, vertical: 6),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(30),
+      ),
+      child: Row(
+        children: [
+          _tabItem("Lagu", 0),
+          _tabItem("Lirik", 1),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabItem(String label, int index) {
+    final selected = _tab == index;
     return Expanded(
       child: GestureDetector(
-        onTap: () {
-          setState(() {
-            _selectedTab = index;
-            if (index == 1 && _lyrics.isEmpty) {
-              _loadLyricsIfNeeded();
-            }
-          });
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+        onTap: () => setState(() => _tab = index),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 9),
           decoration: BoxDecoration(
-            color: _selectedTab == index ? Colors.orange : Colors.transparent,
-            borderRadius: BorderRadius.circular(30),
+            color: selected ? AppColors.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(26),
           ),
           child: Center(
             child: Text(
-              title,
+              label,
               style: TextStyle(
-                color: _selectedTab == index ? Colors.white : Colors.white54,
-                fontWeight: FontWeight.w500,
+                color: selected ? Colors.white : AppColors.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -214,157 +182,310 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  Widget _buildCoverSection(SongController controller, Song song) {
-    return Column(
-      children: [
-        const Spacer(),
-        Hero(
-          tag: "album_art",
-          child: Container(
-            height: 280,
-            width: 280,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(40),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.orange.withOpacity(0.3),
-                  blurRadius: 30,
-                  spreadRadius: 5,
-                ),
-              ],
-              image: song.coverAssetPath != null
-                  ? DecorationImage(
-                image: AssetImage(song.coverAssetPath!),
-                fit: BoxFit.cover,
-              )
-                  : null,
-            ),
-            child: song.coverAssetPath == null
-                ? Container(
+  // ------------------------------ Tab: Lagu ------------------------------
+  Widget _coverView(SongController c, Song song) {
+    return LayoutBuilder(
+      key: const ValueKey('cover'),
+      builder: (context, box) {
+        final size = math
+            .min(box.maxWidth - 64, box.maxHeight - 120)
+            .clamp(150.0, 340.0)
+            .toDouble();
+        return Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Colors.orange.shade800, Colors.orange.shade400],
-                ),
-                borderRadius: BorderRadius.circular(40),
+                borderRadius: BorderRadius.circular(32),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.primary.withOpacity(0.35),
+                    blurRadius: 40,
+                    spreadRadius: 2,
+                    offset: const Offset(0, 16),
+                  ),
+                ],
               ),
-              child: const Icon(Icons.music_note, size: 100, color: Colors.white),
-            )
-                : null,
+              child: CoverImage(
+                path: song.coverAssetPath,
+                size: size,
+                radius: 32,
+                iconSize: 90,
+              ),
+            ),
+            const SizedBox(height: 28),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              child: _infoRow(c, song),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _infoRow(SongController c, Song song) {
+    final fav = c.isFavorite(song);
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                song.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  height: 1.15,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                song.artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 40),
-        // Judul & Artist di kiri, Favorit di kanan
+        const SizedBox(width: 12),
+        _favButton(c, song, fav),
+      ],
+    );
+  }
+
+  Widget _favButton(SongController c, Song song, bool fav) {
+    return GestureDetector(
+      onTap: () => c.toggleFavorite(song),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: fav
+              ? AppColors.heart.withOpacity(0.18)
+              : Colors.white.withOpacity(0.08),
+        ),
+        child: Icon(
+          fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          color: fav ? AppColors.heart : Colors.white70,
+          size: 26,
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------ Tab: Lirik ------------------------------
+  Widget _lyricsView(SongController c, Song song) {
+    return Column(
+      key: const ValueKey('lyrics'),
+      children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              CoverImage(path: song.coverAssetPath, size: 52, radius: 14, iconSize: 24),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       song.title,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      song.artist,
-                      style: const TextStyle(color: Colors.white54, fontSize: 16),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      song.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
                     ),
                   ],
                 ),
               ),
-              GestureDetector(
-                onTap: () => controller.toggleFavorite(song),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: controller.isFavorite(song)
-                        ? Colors.redAccent.withOpacity(0.2)
-                        : Colors.transparent,
-                  ),
-                  child: Icon(
-                    controller.isFavorite(song) ? Icons.favorite : Icons.favorite_border,
-                    color: controller.isFavorite(song) ? Colors.redAccent : Colors.white70,
-                    size: 32,
-                  ),
-                ),
-              ),
+              _favButton(c, song, c.isFavorite(song)),
             ],
           ),
         ),
-        const Spacer(),
+        Expanded(
+          child: Container(
+            width: double.infinity,
+            margin: const EdgeInsets.symmetric(horizontal: 20),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.05),
+              borderRadius: BorderRadius.circular(28),
+            ),
+            child: FutureBuilder<String>(
+              future: _lyricsFor(c, song),
+              builder: (context, snap) {
+                if (snap.connectionState != ConnectionState.done) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: AppColors.primary),
+                  );
+                }
+                final text = (snap.data ?? '').trim();
+                if (snap.hasError || text.isEmpty) return _noLyrics();
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 28, 24, 40),
+                  child: Text(
+                    text,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      height: 1.7,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildLyricsSection() {
-    if (_loadingLyrics) {
-      return const Center(child: CircularProgressIndicator(color: Colors.orange));
-    }
-    if (_lyrics.isEmpty) {
-      return const Center(
-        child: Text(
-          "Lirik tidak tersedia\n\nTambahkan file .txt di folder assets/lyrics/",
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white54),
-        ),
-      );
-    }
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Text(
-        _lyrics,
-        style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.5),
-        textAlign: TextAlign.center,
-      ),
-    );
-  }
-
-  Widget _buildControlButton({required IconData icon, required double size, required VoidCallback onPressed}) {
-    return IconButton(
-      icon: Icon(icon, color: Colors.white, size: size),
-      onPressed: onPressed,
-      splashRadius: 30,
-    );
-  }
-
-  Widget _buildPlayPauseButton(SongController controller) {
-    return GestureDetector(
-      onTap: () => controller.togglePlayPause(),
-      child: Container(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(color: Colors.orange.withOpacity(0.4), blurRadius: 12, spreadRadius: 2),
+  Widget _noLyrics() {
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.lyrics_outlined, color: AppColors.textSecondary, size: 48),
+            SizedBox(height: 14),
+            Text(
+              "Lirik belum tersedia",
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            SizedBox(height: 6),
+            Text(
+              "Lirik untuk lagu ini belum ditambahkan.",
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+            ),
           ],
         ),
-        child: Icon(
-          controller.isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
-          color: Colors.orange,
-          size: 70,
-        ),
       ),
     );
   }
 
-  String _formatDuration(Duration duration) {
-    String twoDigits(int n) => n.toString().padLeft(2, '0');
-    final minutes = twoDigits(duration.inMinutes.remainder(60));
-    final seconds = twoDigits(duration.inSeconds.remainder(60));
-    return "$minutes:$seconds";
+  // ------------------------- Progress & kontrol -------------------------
+  Widget _progress(SongController c) {
+    final totalMs = c.duration.inMilliseconds;
+    final maxV = totalMs > 0 ? totalMs.toDouble() : 1.0;
+    final value = c.position.inMilliseconds.toDouble().clamp(0.0, maxV).toDouble();
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        children: [
+          SliderTheme(
+            data: SliderThemeData(
+              trackHeight: 4,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+              activeTrackColor: AppColors.primary,
+              inactiveTrackColor: Colors.white24,
+              thumbColor: Colors.white,
+              overlayColor: AppColors.primary.withOpacity(0.2),
+            ),
+            child: Slider(
+              value: value,
+              max: maxV,
+              onChanged: totalMs > 0
+                  ? (v) => c.seek(Duration(milliseconds: v.toInt()))
+                  : null,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  _fmt(c.position),
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                ),
+                Text(
+                  _fmt(c.duration),
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _controls(SongController c) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        IconButton(
+          onPressed: () => c.playPrevious(),
+          icon: const Icon(Icons.skip_previous_rounded),
+          color: Colors.white,
+          iconSize: 44,
+        ),
+        const SizedBox(width: 24),
+        GestureDetector(
+          onTap: () => c.togglePlayPause(),
+          child: Container(
+            width: 74,
+            height: 74,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: AppColors.primaryGradient,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withOpacity(0.5),
+                  blurRadius: 24,
+                  spreadRadius: 1,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Icon(
+              c.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              color: Colors.white,
+              size: 42,
+            ),
+          ),
+        ),
+        const SizedBox(width: 24),
+        IconButton(
+          onPressed: () => c.playNext(),
+          icon: const Icon(Icons.skip_next_rounded),
+          color: Colors.white,
+          iconSize: 44,
+        ),
+      ],
+    );
   }
 }

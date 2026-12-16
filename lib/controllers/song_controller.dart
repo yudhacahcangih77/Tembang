@@ -47,6 +47,15 @@ class SongController with ChangeNotifier {
       coverAssetPath: "covers/flatline.jpg",
       lyricPath: "lyrics/flatline.txt",
     ),
+
+    Song(
+      id: 6,
+      title: "Jatuh Suka",
+      artist: "Tulus",
+      audioPath: "audio/TULUS_jatuh_suka.mp3",
+      coverAssetPath: "covers/jatuh_suka.png",
+      lyricPath: "lyrics/jatuh_suka.txt",
+    ),
   ];
 
   final List<Song> _favoriteSongs = [];
@@ -143,14 +152,14 @@ class SongController with ChangeNotifier {
 
   // ========== METHOD UNTUK LIRIK ==========
   Future<String> loadLyrics(Song song) async {
-    if (song.lyricPath == null || song.lyricPath!.isEmpty) {
-      return "Lirik tidak tersedia untuk lagu ini.";
-    }
+    final p = song.lyricPath;
+    if (p == null || p.isEmpty) return "";
+    final path = p.startsWith('assets/') ? p : 'assets/$p';
     try {
-      return await rootBundle.loadString(song.lyricPath!);
+      return await rootBundle.loadString(path);
     } catch (e) {
       debugPrint("Error loading lyrics: $e");
-      return "Lirik tidak ditemukan.\nPastikan file ${song.lyricPath} sudah ada di folder assets.";
+      return "";
     }
   }
 }
